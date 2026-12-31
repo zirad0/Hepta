@@ -17,3 +17,9 @@
 - Fixes cover negative numbers, ODS whitespace, batch destination folders and changed output detection.
 
 **Limitations** — OCR and LibreOffice-dependent actions are unavailable. An in-place upgrade from v1.0.0 has not been validated on a live installation. Export settings and exit Hepta from the system tray first. The installer is unsigned. Verify the SHA-256 checksum before running it.
+
+### Test ortamları / Test environments
+
+Windows 11 x64 üzerinde 167 test geçti, 1 kısayol testi atlandı. [Windows Server 2025](https://github.com/zirad0/Hepta/actions/runs/52919874334) üzerinde 158 test geçti ve 10 test başarısız oldu. Sekiz test WebP/AVIF okuma ve doğrulamayla, ikisi TAR/7Z test arşivi oluşturmayla ilgili. Bu ön sürüm Windows 11 x64 içindir.
+
+Windows 11 x64 passed 167 tests with one shortcut test skipped. The Windows Server 2025 run passed 158 tests and failed 10 involving WebP/AVIF decoding or verification and TAR/7Z fixture creation. This preview targets Windows 11 x64.

@@ -24,3 +24,9 @@
 - Gerçek dolu disk ve yazma izinleri, genel kısayol çakışması ve fiziksel farklı DPI ekranlarında elle kontrol.
 
 Tekrar çalıştırma adımları [BUILD.md](docs/BUILD.md) içindedir.
+
+### Test ortamları / Test environments
+
+Windows 11 x64 üzerinde 167 test geçti, 1 kısayol testi atlandı. [Windows Server 2025](https://github.com/zirad0/Hepta/actions/runs/52919874334) üzerinde 158 test geçti ve 10 test başarısız oldu. Sekiz test WebP/AVIF okuma ve doğrulamayla, ikisi TAR/7Z test arşivi oluşturmayla ilgili. Bu ön sürüm Windows 11 x64 içindir.
+
+Windows 11 x64 passed 167 tests with one shortcut test skipped. The Windows Server 2025 run passed 158 tests and failed 10 involving WebP/AVIF decoding or verification and TAR/7Z fixture creation. This preview targets Windows 11 x64.
