@@ -69,7 +69,8 @@ namespace Hepta
 
         internal static void WriteMerged(string[] files, string outFile, int quality, CancellationToken token)
         {
-            PdfPages.Merge(files, outFile, quality, token);
+            using (var office = new OfficeEngine())
+                PdfPages.Merge(System.Array.ConvertAll(files, f => OfficeEngine.Needs(f,"pdf") ? office.Convert(f,"pdf",token) : f), outFile, quality, token);
         }
 
         public static string Split(string file, string points, int quality, CancellationToken token)

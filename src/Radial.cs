@@ -57,6 +57,7 @@ namespace Hepta
                     return Locale.Get(en, "join.audio");
                 case "pdf-merge":
                     return Locale.Get(en, "join.pdf");
+                case "pdf-images": return Locale.Get(en, "doc.images");
                 case "pdf-split":
                     return Locale.Get(en, "split.pdf");
                 case "extract":

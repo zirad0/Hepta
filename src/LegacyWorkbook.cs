@@ -55,7 +55,7 @@ namespace Hepta
             return (rk & 1) != 0 ? d / 100 : d;
         }
 
-        public static List<string[]> Read(string path, CancellationToken token)
+        public static List<string[]> Read(string path, CancellationToken token, int index = -1, Action<int> reportCount = null)
         {
             Storage storage;
             Marshal.ThrowExceptionForHR(StgOpenStorage(path, IntPtr.Zero, 0x20, IntPtr.Zero, 0, out storage));
@@ -105,7 +105,7 @@ namespace Hepta
                             record.ReadByte();
                             if (record.ReadByte() == 0)
                             {
-                                sheet = loc;
+                                if (index < 0 || index == sheets) sheet = loc;
                                 sheets++;
                             }
 
@@ -130,9 +130,9 @@ namespace Hepta
                             continue;
                         }
 
-                        if (sheet < 0 || offset < sheet)
+                        if (reportCount != null || sheet < 0 || offset < sheet)
                             continue;
-                        if (sheets != 1)
+                        if (index < 0 && sheets != 1)
                             throw new InvalidDataException("Single worksheet required");
                         if (id == 0x0a)
                             break;
@@ -170,7 +170,8 @@ namespace Hepta
                 }
             }
 
-            if (sheets != 1 || cells.Count == 0)
+            if (reportCount != null) { reportCount(sheets); return null; }
+            if (index < 0 && sheets != 1 || cells.Count == 0)
                 throw new InvalidDataException("Unsupported or empty BIFF8 workbook");
             var rows = new List<string[]>();
             long count = 0;

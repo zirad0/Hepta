@@ -6,7 +6,7 @@ using System.Threading;
 
 namespace Hepta
 {
-    internal static class PdfPages
+    internal static partial class PdfPages
     {
         const string Lib = "pdfium.dll";
         static readonly object Gate = new object ();
@@ -84,7 +84,7 @@ namespace Hepta
                 {
                     Doc = FPDF_LoadMemDocument64(data.AddrOfPinnedObject(), (UIntPtr)(uint)bytes.Length, IntPtr.Zero);
                     if (Doc == IntPtr.Zero || FPDF_GetPageCount(Doc) <= 0)
-                        throw new InvalidDataException("Unreadable or encrypted PDF");
+                        throw new InvalidDataException(OutputOptions.Current.Message("doc.pdfError"));
                 }
                 catch
                 {
@@ -207,7 +207,7 @@ namespace Hepta
         static extern void FPDFBitmap_Destroy(IntPtr bitmap);
         [DllImport(Lib), DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
         static extern void FPDF_RenderPageBitmap(IntPtr bitmap, IntPtr page, int x, int y, int width, int height, int rotation, int flags);
-        public static string RenderAll(string file, string ext, CancellationToken token)
+        public static string RenderAll(string file, string ext, CancellationToken token, string original = null)
         {
             lock (Gate)
             {
@@ -217,9 +217,9 @@ namespace Hepta
                     int pages = FPDF_GetPageCount(source.Doc);
                     if (pages > 5000)
                         throw new InvalidDataException("PDF page limit");
-                    return Documents.Folder(file, dir =>
+                    return Documents.Folder(original ?? file, dir =>
                     {
-                        for (int i = 0; i < pages; i++)
+                        foreach (int i in OutputOptions.Current.Pages(pages))
                         {
                             token.ThrowIfCancellationRequested();
                             var page = FPDF_LoadPage(source.Doc, i);
@@ -258,7 +258,10 @@ namespace Hepta
                                     }
 
                                     token.ThrowIfCancellationRequested();
-                                    image.Save(Path.Combine(dir, (i + 1).ToString("D4") + "." + ext), ext == "jpg" ? System.Drawing.Imaging.ImageFormat.Jpeg : System.Drawing.Imaging.ImageFormat.Png);
+                                    string path = Path.Combine(dir, (i + 1).ToString("D4") + "." + ext);
+                                    if (ext == "jpg")
+                                        using (var stream = File.Create(path)) Engine.Jpeg(image, stream, OutputOptions.Current.JpegQuality);
+                                    else image.Save(path, System.Drawing.Imaging.ImageFormat.Png);
                                 }
                             }
                             finally

@@ -55,6 +55,7 @@ namespace Hepta
             "csv",
             "tsv",
             "xlsx",
+            "ods", "odt", "docx", "pptx",
             "json",
             "yaml",
             "txt",
@@ -70,6 +71,7 @@ namespace Hepta
             "audio-join",
             "pdf-merge",
             "pdf-split",
+            "pdf-images",
             "zip",
             "tar",
             "7z",
@@ -98,6 +100,8 @@ namespace Hepta
                 return File.Exists(path) && (ext == "zip" || ext == "gz" || (MoreArchives.Available && (ext == "tar" || ext == "7z" || ext == "rar")));
             if (!File.Exists(path))
                 return false;
+            if (target == "txt" && DocumentText.Supports(path)) return true;
+            if (OfficeEngine.Needs(path,target)) return OfficeEngine.Ready;
             if (target == "gz")
                 return ext.Length > 0 && ext != "gz";
             if (target == "media-join")
@@ -108,7 +112,7 @@ namespace Hepta
                 return target != ext && (Video.Contains(target) || Audio.Contains(target));
             if (target == "pdf-merge")
                 return Images.Contains(ext) || ext == "pdf" || ext == "svg" || PlatformImages.CanRead(ext);
-            if (target == "pdf-split")
+            if (target == "pdf-split" || target == "pdf-images")
                 return ext == "pdf";
             if (ext == "pdf")
                 return target == "png" || target == "jpg" || target == "txt";
@@ -228,6 +232,11 @@ namespace Hepta
 
             if (target == "pdf-merge")
                 return Documents.Merge(files, quality, token);
+            if (OfficeEngine.Needs(files[0], target)) return OfficeEngine.Run(files[0], target, token);
+            if (target == "csv" && Spreadsheet(files[0])) return ExportSheets(files[0], token);
+            if (target == "txt" && DocumentText.Supports(files[0]))
+                return Output(files[0],target,p=>File.WriteAllText(p,DocumentText.Read(files[0],token)),token);
+            if (target == "pdf-images") return PdfPages.Images(files[0], token);
             if (Ext(files[0]) == "pdf" && (target == "png" || target == "jpg"))
                 return Documents.RenderAll(files[0], target, token);
             if (target == "gif-frames")
@@ -285,7 +294,7 @@ namespace Hepta
                     }
                 }
                 else if (target == "txt")
-                    File.WriteAllText(p, PdfText.Read(file, token));
+                    File.WriteAllText(p, PdfPages.Text(file, token));
                 else if (target == "yaml" || Ext(file) == "yaml" || Ext(file) == "yml")
                     File.WriteAllText(p, DataText.Transform(ReadText(file), target == "yaml"));
                 else if (Ext(file) == "svg")
@@ -430,15 +439,51 @@ namespace Hepta
             return result.ToString();
         }
 
-        static void Table(string file, string output, string target, CancellationToken token)
+        internal static bool Spreadsheet(string file)
+        {
+            string ext = Ext(file);
+            return ext == "xlsx" || ext == "xls" || ext == "ods";
+        }
+
+        static string ExportSheets(string file, CancellationToken token)
+        {
+            int count = 0;
+            if (Ext(file) == "xls") LegacyWorkbook.Read(file, token, -1, n => count = n);
+            else Workbook.Read(file, token, -1, n => count = n);
+            var opts = OutputOptions.Current;
+            var pages = opts.Selection(opts.Sheets, count);
+            if (pages.Length == 1)
+                return Output(file, "csv", path => Table(file, path, "csv", token, pages[0]), token);
+            return Documents.Folder(file, dir =>
+            {
+                foreach (int i in pages)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Table(file, Path.Combine(dir, (i+1).ToString("D4")+".csv"), "csv", token, i);
+                }
+            }, token);
+        }
+
+        static bool UnsafeCell(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            if (value[0] == '\t' || value[0] == '\r' || value[0] == '\n') return true;
+            if (!Regex.IsMatch(value, @"^\s*[=+\-@]")) return false;
+            // Permit only a complete signed number, never an expression or a function.
+            return !Regex.IsMatch(value, @"\A[+-][0-9]+(?:[.,][0-9]+)?(?:[eE][+-]?[0-9]+)?\z");
+        }
+
+        static void Table(string file, string output, string target, CancellationToken token, int index = -1)
         {
             var records = new List<string[]>();
             if (Ext(file) == "xls")
-                records = LegacyWorkbook.Read(file, token);
+                records = LegacyWorkbook.Read(file, token, index);
             else if (Ext(file) == "xlsx" || Ext(file) == "ods")
-                records = Workbook.Read(file, token);
+                records = Workbook.Read(file, token, index);
             else
                 records = Delimited.Read(ReadText(file), Ext(file) == "tsv" ? (char)9 : (char)44, token);
+            if (index >= 0 && !records.Any(row=>row.Any(cell=>!string.IsNullOrEmpty(cell))))
+                throw new InvalidDataException(OutputOptions.Current.Message("doc.blank"));
             if (target == "xlsx")
             {
                 Workbook.Save(output, records, token);
@@ -455,9 +500,10 @@ namespace Hepta
             {
                 foreach (var row in records)
                 {
-                    if (row.Any(c => Regex.IsMatch(c, @"^\s*[=+\-@]") || c.StartsWith("\t") || c.StartsWith("\r")))
-                        throw new InvalidDataException("Spreadsheet formula-like cell");
-                    w.WriteLine(string.Join(target == "tsv" ? "\t" : ",", row.Select(c => "\"" + c.Replace("\"", "\"\"") + "\"")));
+                    token.ThrowIfCancellationRequested();
+                    if (row.Any(UnsafeCell))
+                        throw new InvalidDataException(OutputOptions.Current.Message("doc.formula"));
+                    w.WriteLine(string.Join(target == "tsv" ? "\t" : OutputOptions.Current.Separator, row.Select(c => "\"" + c.Replace("\"", "\"\"") + "\"")));
                 }
             }
         }

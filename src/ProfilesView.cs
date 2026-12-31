@@ -27,7 +27,7 @@ namespace Hepta
                 ItemsSource = new[]
                 {
                     "mixed"
-                }.Concat(Engine.Images).Concat(Engine.Audio).Concat(Engine.Video).Concat(new[] { "pdf", "txt", "csv", "tsv", "svg", "xlsx", "ods", "json", "yaml", "srt", "vtt", "md", "ico", "zip", "tar", "gz", "7z" }).Distinct().ToArray(),
+                }.Concat(OfficeEngine.Formats).Concat(Engine.Images).Concat(Engine.Audio).Concat(Engine.Video).Concat(new[] { "pdf", "txt", "csv", "tsv", "svg", "xlsx", "ods", "json", "yaml", "srt", "vtt", "md", "ico", "zip", "tar", "gz", "7z" }).Distinct().ToArray(),
                 SelectedIndex = 0
             };
             var mode = new ComboBox

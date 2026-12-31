@@ -58,6 +58,13 @@ namespace Hepta
 
         public static string Run(string[] files, string id, int quality, string outputBase, CancellationToken token, out Pending pending)
         {
+            using (var office = new OfficeEngine())
+                return ProcessFiles(files, id, quality, outputBase, token, office, out pending);
+        }
+
+        static string ProcessFiles(string[] files, string id, int quality, string outputBase, CancellationToken token, OfficeEngine office, out Pending pending)
+        {
+            var included = new List<string>();
             pending = null;
             if (files.Length < 2)
                 throw new InvalidDataException("Minimum 2");
@@ -68,13 +75,15 @@ namespace Hepta
                 token.ThrowIfCancellationRequested();
                 try
                 {
+                    string prepared = file;
                     if (!Engine.Accept(file, id))
                         throw new InvalidDataException("Input format");
                     if (id == "txt-merge")
                         Engine.ReadText(file);
                     else if (id == "pdf-merge")
                     {
-                        PdfPages.Validate(file, quality);
+                        if (OfficeEngine.Needs(file,id)) prepared = office.Convert(file,"pdf",token);
+                        PdfPages.Validate(prepared, quality);
                     }
                     else
                     {
@@ -85,7 +94,8 @@ namespace Hepta
                             NativeMedia.Result(Windows.Media.Editing.MediaClip.CreateFromFileAsync(sf), token).GetAwaiter().GetResult();
                     }
 
-                    good.Add(file);
+                    good.Add(prepared);
+                    included.Add(Path.GetFileName(file));
                 }
                 catch (OperationCanceledException)
                 {
@@ -124,7 +134,7 @@ namespace Hepta
                 Id = Guid.NewGuid().ToString("N"),
                 Extension = ext,
                 Destination = destination,
-                Included = good.Select(Path.GetFileName).ToArray(),
+                Included = included.ToArray(),
                 Failures = bad.ToArray()
             };
             string stage = record.Stage();

@@ -200,6 +200,22 @@ namespace Hepta
             }));
         }
 
+        void SheetFields(Panel panel, OutputOptions options, bool persist)
+        {
+            if (!persist)
+            {
+                panel.Children.Add(Text(L("doc.sheets"), 13));
+                var box = new TextBox { MaxLength = 128 };
+                box.TextChanged += (s,e) => options.Sheets = box.Text;
+                panel.Children.Add(box);
+            }
+            panel.Children.Add(Text(L("doc.delimiter"), 13));
+            var separators = new[]{",",";","|","\t"};
+            var select = new ComboBox { ItemsSource = new[]{",",";","|",L("doc.tab")}, SelectedIndex = Array.IndexOf(separators,options.Separator) };
+            select.SelectionChanged += (s,e) => { options.Separator = separators[select.SelectedIndex]; if (persist) Save(); };
+            panel.Children.Add(select);
+        }
+
         void OutputFields(Panel panel, OutputOptions options, string id, bool persist)
         {
             var desc = Text(options.DirectoryName.Length == 0 ? Locale.Get(p.English, "output.source") : options.DirectoryName, 12);

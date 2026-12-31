@@ -476,7 +476,7 @@ namespace Hepta
             });
             ctx.Items.Add(L("exit"), null, (o, e) =>
             {
-                if (jobs.Any(j => j.State == "run" || j.State == "wait"))
+                if (jobs.Any(j => j.State == "run" || j.State == "wait" || j.State == "staged"))
                 {
                     Toast(L("finish.or.cancel.queued.jobs.before.exiting"));
                     return;
@@ -560,6 +560,16 @@ namespace Hepta
                     body.Children.Add(theme);
                     break;
                 case 6:
+                    body.Children.Add(Text(L("doc.engine"), 19));
+                    var engineState = Text(L(OfficeEngine.Status), 14);
+                    body.Children.Add(engineState);
+                    body.Children.Add(Text(L("doc.details"), 13));
+                    body.Children.Add(Button(L("doc.detect"), () =>
+                    {
+                        OfficeEngine.Status = OfficeEngine.Detect();
+                        engineState.Text = L(OfficeEngine.Status);
+                    }));
+                    body.Children.Add(Button(L("doc.download"), () => Process.Start("https://www.libreoffice.org/download/download-libreoffice/")));
                     Slider(body, L("concurrent.jobs"), p.Concurrency, 1, 8, v =>
                     {
                         p.Concurrency = v;
@@ -568,6 +578,7 @@ namespace Hepta
                     Slider(body, L("jpeg.quality"), p.Quality, 1, 100, v => p.Quality = v);
                     MediaFields(body, p.Media, true, true);
                     OutputFields(body, p.Output, "", true);
+                    SheetFields(body, p.Output, true);
                     break;
                 case 7:
                     Check(body, L("show.notifications"), p.Notify, v => p.Notify = v);
@@ -615,7 +626,7 @@ namespace Hepta
                     break;
                 case 11:
                     body.Children.Add(Logo(68));
-                    body.Children.Add(Text("Hepta 1.0.0\nMade by Zirad.\n© 2026 Zirad", 20));
+                    body.Children.Add(Text("Hepta 1.1.0\nMade by Zirad.\n© 2026 Zirad", 20));
                     body.Children.Add(Text(L("files.are.processed.on.your.computer.free.to.use"), 15));
                     foreach (var link in Locale.Map("links.json"))
                     {
@@ -679,6 +690,7 @@ namespace Hepta
             {
                 "pdf-merge",
                 "pdf-split",
+                "pdf-images",
                 "media-join",
                 "audio-join",
                 "txt-merge",
@@ -868,14 +880,34 @@ namespace Hepta
             int quality = p.Quality;
             var options = p.Media.Copy();
             var outputOptions = p.Output.Copy();
+            outputOptions.English = p.English;
+            outputOptions.JpegQuality = quality;
             string points = null;
             string mergedName = Path.GetFileNameWithoutExtension(files[0]);
-            if (custom || id == "media-join" || id == "audio-join" || id == "pdf-split" || id == "pdf-merge" || id == "txt-merge")
+            bool pageJob = (id == "png" || id == "jpg" || id == "txt") && files.Any(f => new[]{"pdf","ppt","pptx"}.Contains(Engine.Ext(f)));
+            bool sheetJob = id == "csv" && files.Any(Engine.Spreadsheet);
+            if (custom || pageJob || sheetJob || id == "media-join" || id == "audio-join" || id == "pdf-split" || id == "pdf-merge" || id == "txt-merge")
             {
                 var w = Modal(Radial.Caption(id, p.English), 360);
                 var panel = (StackPanel)w.Content;
                 panel.Children.Add(Text(Radial.Caption(id, p.English), 20));
-                if (id == "jpg" || (id == "pdf" && Engine.Images.Contains(Engine.Ext(files[0]))))
+                if (pageJob)
+                {
+                    panel.Children.Add(Text(L("doc.range"), 13));
+                    var pages = new TextBox { MaxLength = 128 };
+                    pages.TextChanged += (s,e) => outputOptions.PageRange = pages.Text;
+                    panel.Children.Add(pages);
+                    if (id != "txt")
+                    {
+                        var format = new ComboBox { ItemsSource = new[]{"PNG","JPG"}, SelectedIndex = id == "png" ? 0 : 1,
+                            IsEnabled = files.All(f=>Engine.Accept(f,"png") && Engine.Accept(f,"jpg")) };
+                        panel.Children.Add(format);
+                        format.SelectionChanged += (s,e) => id = format.SelectedIndex == 0 ? "png" : "jpg";
+                        Slider(panel, L("jpeg.quality"), quality, 1, 100, v => quality = v);
+                    }
+                }
+                if (sheetJob) SheetFields(panel, outputOptions, false);
+                if (!pageJob && (id == "jpg" || (id == "pdf" && Engine.Images.Contains(Engine.Ext(files[0])))))
                 {
                     panel.Children.Add(Text(L("white.background.and.lossy.jpeg.compression.will.be.applie"), 14));
                     if (custom)
@@ -937,7 +969,7 @@ namespace Hepta
                     panel.Children.Add(MergeList(files));
                 }
 
-                if (custom)
+                if (custom || pageJob || sheetJob)
                 {
                     OutputFields(panel, outputOptions, id, false);
                 }
@@ -959,6 +991,7 @@ namespace Hepta
                 {
                     if (mergedName.Length == 0 || mergedName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || mergedName.TrimEnd('.', ' ') != mergedName)
                         throw new InvalidDataException("File name");
+                    outputOptions.JpegQuality = quality;
                     if (id != "pdf-split" || points != null)
                         w.DialogResult = true;
                 }));
@@ -967,13 +1000,14 @@ namespace Hepta
             }
 
             if (id == "media-join" || id == "audio-join" || id == "pdf-split" || id == "pdf-merge" || id == "zip" || id == "tar" || id == "7z" || id == "txt-merge")
-                Queue(files, id, quality, points, mergedName, options, outputOptions);
+                await Queue(files, id, quality, points, mergedName, options, outputOptions);
+            else if (files.Length > 1 && (pageJob || sheetJob || id == "txt" || id == "pdf-images" || files.Any(f=>OfficeEngine.Needs(f,id))))
+                await DocumentBatch(files,id,quality,options,outputOptions);
             else
-                foreach (var f in files)
-                    Queue(new[] { f }, id, quality, null, null, options, outputOptions);
+                await Task.WhenAll(files.Select(f => Queue(new[] { f }, id, quality, null, null, options, outputOptions)));
         }
 
-        async void Queue(string[] files, string id, int quality, string points = null, string mergedName = null, MediaOptions options = null, OutputOptions outputOptions = null)
+        async Task Queue(string[] files, string id, int quality, string points = null, string mergedName = null, MediaOptions options = null, OutputOptions outputOptions = null, BatchItem batch = null)
         {
             string monitor = sourceMonitor;
             var j = new Job
@@ -983,6 +1017,7 @@ namespace Hepta
                 Name = Path.GetFileName(files[0]) + " → " + Radial.Caption(id, p.English),
                 State = "wait"
             };
+            if (batch != null) batch.Job = j;
             jobs.Insert(0, j);
             var progress = new Progress<double>(n => j.Percent = Math.Max(0, Math.Min(100, n)));
             Refresh();
@@ -995,8 +1030,9 @@ namespace Hepta
                     j.State = "run";
                     Refresh();
                     Notice(j.Name, monitor, p.SuccessSeconds, j, true);
-                    j.Output = await Task.Run(() => OutputOptions.With(outputOptions, () => OutputOptions.Watch(files, () => Pending.IsMerge(id) ? Pending.Run(files, id, quality, mergedName, j.Cancel.Token, out j.Decision) : id == "pdf-split" ? Documents.Split(files[0], points, quality, j.Cancel.Token) : Engine.Run(files, id, quality, j.Cancel.Token, options, progress))));
-                    j.State = j.Decision == null ? "done" : "decision";
+                    Func<string> work = () => OutputOptions.Watch(files, () => Pending.IsMerge(id) ? Pending.Run(files, id, quality, mergedName, j.Cancel.Token, out j.Decision) : id == "pdf-split" ? Documents.Split(files[0], points, quality, j.Cancel.Token) : Engine.Run(files, id, quality, j.Cancel.Token, options, progress));
+                    j.Output = await Task.Run(() => OutputOptions.With(outputOptions, () => batch == null ? work() : batch.Run(files[0],outputOptions,work)));
+                    j.State = batch != null ? "staged" : j.Decision == null ? "done" : "decision";
                 }
                 finally
                 {
@@ -1010,9 +1046,10 @@ namespace Hepta
             catch (Exception e)
             {
                 j.State = "error";
-                j.Error = e.Message;
+                j.Error = e is UnauthorizedAccessException ? L("doc.permission") : (e.HResult & 65535) == 112 ? L("doc.disk") : e.Message;
             }
 
+            if (j.State == "staged") { Refresh(); return; }
             History();
             Refresh();
             Notice(State(j) + "\n" + (j.Error ?? j.Name), monitor, j.Error == null ? p.SuccessSeconds : p.ErrorSeconds, j, false);
@@ -1022,6 +1059,7 @@ namespace Hepta
         {
             switch (j.State)
             {
+                case "staged": return L("doc.staged");
                 case "decision":
                     return L("awaiting.decision");
                 case "wait":

@@ -7,6 +7,32 @@ namespace Hepta
     public class OutputOptions
     {
         public string DirectoryName = "";
+        public string PageRange = "", Separator = ",", Sheets = "";
+        public int JpegQuality = 90;
+        public bool English;
+        public string Message(string key) { return Locale.Get(English, key); }
+        public int[] Pages(int count)
+        {
+            if (count < 1 || count > 5000) throw new InvalidDataException(Message("doc.rangeError"));
+            return Selection(PageRange, count);
+        }
+        public int[] Selection(string spec, int count)
+        {
+            var chosen = new System.Collections.Generic.SortedSet<int>();
+            string error = Message("doc.rangeError");
+            if (count < 1 || count > 5000) throw new InvalidDataException(error);
+            if (string.IsNullOrWhiteSpace(spec)) spec = "1-" + count;
+            foreach (var part in spec.Split(','))
+            {
+                var bounds = part.Split('-');
+                int start, end;
+                if (bounds.Length > 2 || !int.TryParse(bounds[0], out start) ||
+                    !int.TryParse(bounds[bounds.Length-1], out end) || start < 1 || end < start || end > count)
+                    throw new InvalidDataException(error);
+                for (int n = start; n <= end; n++) chosen.Add(n-1);
+            }
+            return System.Linq.Enumerable.ToArray(chosen);
+        }
         public int PdfDpi = 96, ZipLevel = 2;
         public OutputOptions Copy()
         {
@@ -15,7 +41,7 @@ namespace Hepta
 
         public bool Valid()
         {
-            return DirectoryName != null && (DirectoryName.Length == 0 || (Path.IsPathRooted(DirectoryName) && !DirectoryName.StartsWith(@"\\") && DirectoryName.IndexOfAny(Path.GetInvalidPathChars()) < 0)) && PdfDpi >= 72 && PdfDpi <= 300 && ZipLevel >= 0 && ZipLevel <= 2;
+            return (Separator == "," || Separator == ";" || Separator == "\t" || Separator == "|") && JpegQuality >= 1 && JpegQuality <= 100 && DirectoryName != null && (DirectoryName.Length == 0 || (Path.IsPathRooted(DirectoryName) && !DirectoryName.StartsWith(@"\\") && DirectoryName.IndexOfAny(Path.GetInvalidPathChars()) < 0)) && PdfDpi >= 72 && PdfDpi <= 300 && ZipLevel >= 0 && ZipLevel <= 2;
         }
 
         static readonly AsyncLocal<OutputOptions> Active = new AsyncLocal<OutputOptions>();

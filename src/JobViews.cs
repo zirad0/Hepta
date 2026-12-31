@@ -14,13 +14,13 @@ namespace Hepta
         int dateDays = 0;
         void JobView(bool historical)
         {
-            var eligible = jobs.Where(j => !historical || (j.State != "wait" && j.State != "run")).ToArray();
+            var eligible = jobs.Where(j => !historical || (j.State != "staged" && j.State != "wait" && j.State != "run")).ToArray();
             if (historical)
             {
                 Check(body, L("save.history"), p.History, v => p.History = v);
                 body.Children.Add(Button(L("clear.history"), () =>
                 {
-                    jobs.RemoveAll(j => j.State != "run" && j.State != "wait" && j.Decision == null);
+                    jobs.RemoveAll(j => j.State != "run" && j.State != "wait" && j.State != "staged" && j.Decision == null);
                     if (File.Exists(history))
                         File.Delete(history);
                     Refresh();

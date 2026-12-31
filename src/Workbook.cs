@@ -94,18 +94,19 @@ namespace Hepta
             }
         }
 
-        public static List<string[]> Read(string file, CancellationToken token)
+        public static List<string[]> Read(string file, CancellationToken token, int sheetIndex = -1, Action<int> reportCount = null)
         {
             using (var zip = ZipFile.OpenRead(file))
             {
                 if (zip.Entries.Count > 2000)
                     throw new InvalidDataException("Workbook entry limit");
                 if (Engine.Ext(file) == "ods")
-                    return Ods(Xml(zip, "content.xml"), token);
+                    return Ods(Xml(zip, "content.xml"), token, sheetIndex, reportCount);
                 var sheets = Xml(zip, "xl/workbook.xml").Descendants(Sheet + "sheet").ToArray();
-                if (sheets.Length != 1)
+                if (reportCount != null) { reportCount(sheets.Length); return null; }
+                if (sheetIndex < 0 && sheets.Length != 1 || sheetIndex >= sheets.Length)
                     throw new InvalidDataException("Single worksheet required");
-                string id = (string)sheets[0].Attribute(DocRel + "id");
+                string id = (string)sheets[Math.Max(0, sheetIndex)].Attribute(DocRel + "id");
                 var rel = Xml(zip, "xl/_rels/workbook.xml.rels").Descendants(Rel + "Relationship").Single(r => (string)r.Attribute("Id") == id);
                 string path = (string)rel.Attribute("Target");
                 if (path.Contains("..") || path.Contains(':') || path.Contains('\\'))
@@ -157,19 +158,42 @@ namespace Hepta
             }
         }
 
-        static List<string[]> Ods(XDocument doc, CancellationToken token)
+        static string OdsText(XElement paragraph, XNamespace text)
+        {
+            var result = new System.Text.StringBuilder();
+            foreach (var node in paragraph.DescendantNodes())
+            {
+                var literal = node as XText;
+                var element = node as XElement;
+                if (literal != null) result.Append(literal.Value);
+                else if (element != null && element.Name == text + "s")
+                {
+                    int spaces = (int?)element.Attribute(text + "c") ?? 1;
+                    if (spaces < 1 || spaces > 65536) throw new InvalidDataException("ODS");
+                    result.Append(' ', spaces);
+                }
+                else if (element != null && element.Name == text + "tab") result.Append('\t');
+                else if (element != null && element.Name == text + "line-break") result.Append('\n');
+                if (result.Length > 1000000) throw new InvalidDataException("ODS");
+            }
+            return result.ToString();
+        }
+
+        static List<string[]> Ods(XDocument doc, CancellationToken token, int sheetIndex, Action<int> reportCount)
         {
             XNamespace t = "urn:oasis:names:tc:opendocument:xmlns:table:1.0", text = "urn:oasis:names:tc:opendocument:xmlns:text:1.0", office = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
             var sheets = doc.Descendants(t + "table").ToArray();
-            if (sheets.Length != 1)
+            if (reportCount != null) { reportCount(sheets.Length); return null; }
+            if (sheetIndex < 0 && sheets.Length != 1 || sheetIndex >= sheets.Length)
                 throw new InvalidDataException("Single worksheet required");
             var rows = new List<string[]>();
-            long cells = 0;
-            foreach (var r in sheets[0].Elements(t + "table-row"))
+            long cells = 0, characters = 0;
+            var selected = sheets[Math.Max(0, sheetIndex)];
+            foreach (var r in selected.Descendants(t + "table-row"))
             {
                 token.ThrowIfCancellationRequested();
                 int repeat = (int? )r.Attribute(t + "number-rows-repeated") ?? 1;
-                if (repeat < 1 || repeat + rows.Count > 100000)
+                if (repeat < 1 || repeat > 100000 - rows.Count)
                     throw new InvalidDataException("ODS row limit");
                 var row = new List<string>();
                 foreach (var c in r.Elements())
@@ -177,11 +201,13 @@ namespace Hepta
                     if (c.Name != t + "table-cell" || c.Attribute(t + "formula") != null || c.Attribute(t + "number-columns-spanned") != null || c.Attribute(t + "number-rows-spanned") != null)
                         throw new InvalidDataException("Complex ODS cell");
                     int count = (int? )c.Attribute(t + "number-columns-repeated") ?? 1;
-                    if (count < 1 || count + row.Count > 16384)
+                    if (count < 1 || count > 16384 - row.Count)
                         throw new InvalidDataException("ODS column limit");
-                    string v = string.Join("\n", c.Elements(text + "p").Select(p => p.Value));
+                    string v = string.Join("\n", c.Elements(text + "p").Select(p => OdsText(p, text)));
                     if (v.Length == 0)
                         v = (string)c.Attribute(office + "value") ?? (string)c.Attribute(office + "string-value") ?? "";
+                    characters += (long)v.Length * count * repeat;
+                    if (characters > 32000000) throw new InvalidDataException(OutputOptions.Current.Message("doc.large"));
                     row.AddRange(Enumerable.Repeat(v, count));
                 }
 
