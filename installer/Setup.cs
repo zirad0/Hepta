@@ -42,9 +42,10 @@ internal class Setup : Form
         {
             folder.Text = installed.TrimEnd(Path.DirectorySeparatorChar);
             folder.ReadOnly = true;
+            desktop.Checked = File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"Hepta.lnk"));
         }
 
-        Text = "Hepta · 1.0.0";
+        Text = "Hepta · 1.1.0";
         ClientSize = new Size(490, 339);
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -60,7 +61,7 @@ internal class Setup : Form
             ForeColor = Color.WhiteSmoke
         };
         Controls.Add(panel);
-        panel.Controls.Add(new Label { Text = "Hepta   1.0.0", Font = new Font("Segoe UI", 22), ForeColor = Color.Wheat, AutoSize = true });
+        panel.Controls.Add(new Label { Text = "Hepta   1.1.0", Font = new Font("Segoe UI", 22), ForeColor = Color.Wheat, AutoSize = true });
         language.Items.AddRange(new[] { "Türkçe", "English" });
         language.SelectedIndex = 0;
         panel.Controls.Add(language);
@@ -121,8 +122,15 @@ internal class Setup : Form
             bool repair = folder.ReadOnly && string.Equals(target.TrimEnd(Path.DirectorySeparatorChar), installed.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
             if (!repair && Directory.Exists(target) && Directory.GetFileSystemEntries(target).Length != 0)
                 throw new IOException(english ? "Select an empty destination folder." : "Boş bir hedef klasör seçin.");
+            bool sameVersion = false;
+            string startup = null;
             if (repair)
             {
+                var before = new Version(FileVersionInfo.GetVersionInfo(Path.Combine(target, "Hepta.exe")).FileVersion);
+                var current = Assembly.GetExecutingAssembly().GetName().Version;
+                if (before > current) throw new IOException(english ? "A newer version is installed." : "Daha yeni sürüm kurulu.");
+                sameVersion = before == current;
+                startup = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run","Hepta",null) as string;
                 foreach (var process in Process.GetProcessesByName("Hepta"))
                     using (process)
                     {
@@ -144,7 +152,7 @@ internal class Setup : Form
             using (var src = Assembly.GetExecutingAssembly().GetManifestResourceStream("Hepta.msi"))
             using (var dest = File.Create(msi))
                 src.CopyTo(dest);
-            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"), "/i \"" + msi + "\" /qb /norestart INSTALLDIR=\"" + target + "\" DESKTOPLINK=" + (desktop.Checked ? "1" : "0") + (repair ? " REINSTALL=ALL REINSTALLMODE=vomus" : ""))
+            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"), "/i \"" + msi + "\" /qb /norestart INSTALLDIR=\"" + target + "\" DESKTOPLINK=" + (desktop.Checked ? "1" : "0") + (sameVersion ? " REINSTALL=ALL REINSTALLMODE=vomus" : ""))
             {
                 UseShellExecute = false
             };
@@ -158,6 +166,8 @@ internal class Setup : Form
             });
             if (code != 0 && code != 3010)
                 throw new Exception("Windows Installer · " + code);
+            if (startup != null && string.Equals(startup, "\"" + Path.Combine(target,"Hepta.exe") + "\" --tray", StringComparison.OrdinalIgnoreCase))
+                Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run","Hepta",startup);
             if (launch.Checked)
                 Process.Start(Path.Combine(target, "Hepta.exe"));
             busy = false;
