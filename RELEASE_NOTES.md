@@ -1,9 +1,19 @@
-# Hepta 1.0.0 — Windows x64 yayın adayı
+# Hepta v1.1.0 · Ön sürüm / Pre-release
 
-Dosya Gezgini ve masaüstündeki seçimler için iki yedi yapraklı menü, dosya türü profilleri, kuyruk, iptal, geçmiş ve özel bildirimler. Türkçe ve İngilizce arayüz, iki dilli kurulum sihirbazı, isteğe bağlı otomatik başlangıç.
+**Windows 11 x64** · [Hepta-Setup.exe](https://github.com/zirad0/Hepta/releases/download/v1.1.0/Hepta-Setup.exe) · [SHA-256](https://github.com/zirad0/Hepta/releases/download/v1.1.0/Hepta-Setup.sha256)
 
-Bu derlemede 120 yönlü biçim çifti bulunur. WebP/AVIF girişi sistemde doğrulanan okuyucuya bağlıdır. WebP kayıpsız yazılır. PDFium bölme ve birleştirmede sayfa nesnelerini kopyalar. Seçilebilir Türkçe metin için regresyon testi vardır. Sıkıştırılmış veya parolalı her belge ve her medya codec profili desteklenmez.
+### Türkçe
 
-İndirme dosyası **Hepta-Setup.exe**. Aynı derlemeye ait **Hepta-Setup.sha256** dosyası ile doğrulayın. Kurucu imzasızdır. Kişisel kullanım verileri ve işlem çıktıları program dosyalarından ayrı tutulur. Kurulumu kaldırırken Windows’un Yüklü uygulamalar ekranını kullanın.
+- PDF’ten sayfa seçerek PNG, JPG veya TXT oluşturun. Gömülü görselleri ayrı kaydedin.
+- DOCX ve ODT gövde metnini çıkarın. XLS, XLSX ve ODS sayfalarını ayrı UTF-8 CSV dosyalarına aktarın.
+- Negatif sayılar, ODS boşlukları ve toplu işlem hedef klasörü düzeltildi. Bekleyen dosyaların içeriği işlem öncesinde yeniden kontrol edilir.
 
-Gerçek Windows Installer kurulum/onarım/kaldırma döngüsü ve başka bir uygulamadan global kısayolla canlı Explorer/masaüstü seçimi temiz sistemde doğrulanmayı bekliyor. Test raporu ve biçim matrisi kaynak paketinde yer alır. Yayına alma, lisans ve destek adreslerinin son onayı Zirad’a aittir.
+**Sınırlamalar** — OCR ve LibreOffice gerektiren işlemler kapalıdır. v1.0.0 üzerine yükseltme henüz gerçek bir kurulumda doğrulanmadı. Ayarlarınızı dışa aktarın ve kurulumdan önce Hepta’yı sistem tepsisinden kapatın. Kurucu imzasızdır. SHA-256 değerini kontrol edin.
+
+### English
+
+- Export selected PDF pages to PNG, JPG or TXT and save embedded images separately.
+- Extract DOCX and ODT body text. Export XLS, XLSX and ODS sheets to separate UTF-8 CSV files.
+- Fixes cover negative numbers, ODS whitespace, batch destination folders and changed output detection.
+
+**Limitations** — OCR and LibreOffice-dependent actions are unavailable. An in-place upgrade from v1.0.0 has not been validated on a live installation. Export settings and exit Hepta from the system tray first. The installer is unsigned. Verify the SHA-256 checksum before running it.
