@@ -1,4 +1,4 @@
-param([switch]$Test,[switch]$Installer,[switch]$Measure)
+param([switch]$Test,[switch]$Installer,[switch]$Measure,[switch]$CompileTests,[switch]$OfficeProbe)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 Push-Location $root
@@ -13,13 +13,21 @@ try {
     $refs+=@('System.Runtime.dll','System.Runtime.InteropServices.WindowsRuntime.dll','System.Runtime.WindowsRuntime.dll','System.Threading.Tasks.dll','System.IO.dll') | ForEach-Object { '/reference:'+(Join-Path $fw $_) }
     $refs+=@('Foundation','Storage','Graphics','Data','Media','UI') | ForEach-Object { '/reference:'+(Join-Path $env:windir "System32\WinMetadata\Windows.$_.winmd") }
     $flags=@('/nologo','/optimize+','/platform:x64','/utf8output','/codepage:65001','/win32icon:assets/Hepta.ico','/win32manifest:src/Hepta.manifest','/resource:assets/Hepta_Menu_V3.svg,menu.svg')
-    $flags+=@( '/resource:assets/probes/webp.webp,webp.probe','/resource:assets/probes/avif.avif,avif.probe','/resource:assets/lang/tr.json,tr.json', '/resource:assets/lang/en.json,en.json', '/resource:assets/links.json,links.json', '/resource:THIRD_PARTY_LICENSES.md,licenses.md', '/resource:assets/licenses/PDFium-notices.txt,pdfium-notices.txt' )
+    $flags+=@( '/resource:src/office_worker.py,office_worker.py','/resource:assets/probes/webp.webp,webp.probe','/resource:assets/probes/avif.avif,avif.probe','/resource:assets/lang/tr.json,tr.json', '/resource:assets/lang/en.json,en.json', '/resource:assets/links.json,links.json', '/resource:THIRD_PARTY_LICENSES.md,licenses.md', '/resource:assets/licenses/PDFium-notices.txt,pdfium-notices.txt' )
     $sources=@(Get-ChildItem src/*.cs | ForEach-Object FullName)
+    if($OfficeProbe){
+        if($Installer -or $Test -or $Measure){throw 'Build the test-only probe separately'}
+        & $compiler @flags @refs /define:HEPTA_OFFICE_TESTS /target:exe /main:Hepta.OfficeProbe /out:build/Hepta.OfficeProbe.exe @sources (Join-Path $root 'tests/OfficeProbe.cs')
+        if($LASTEXITCODE){throw 'Office probe build failed'}
+        return
+    }
     & $compiler @flags @refs /target:winexe /out:build/Hepta.exe @sources
     if($LASTEXITCODE){throw 'Application build failed'}
-    if($Test){
+    if($Test -or $CompileTests){
         & $compiler @flags @refs /target:exe /main:Hepta.Tests /out:build/Hepta.Tests.exe @sources @(Get-ChildItem tests/*.cs | ForEach-Object FullName)
         if($LASTEXITCODE){throw 'Test build failed'}
+    }
+    if($Test){
         & ./build/Hepta.Tests.exe
         if($LASTEXITCODE){throw 'Tests failed'}
     }
