@@ -85,8 +85,19 @@ namespace Hepta
         }
 
         [STAThread]
-        public static int Main()
+        public static int Main(string[] args)
         {
+            if (args.Length == 4 && args[0] == "--document")
+            {
+                Console.OutputEncoding = new UTF8Encoding(false);
+                var opts = new OutputOptions { PdfDpi=144, Separator=";", PageRange=args[3], Sheets=args[3] };
+                try
+                {
+                    Console.WriteLine(OutputOptions.With(opts, () => Convert(args[1],args[2])));
+                    return 0;
+                }
+                catch (InvalidDataException e) { Console.Error.WriteLine(e); return 2; }
+            }
             AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
             AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
             root = Path.Combine(Path.GetTempPath(), "hepta-test-" + Guid.NewGuid().ToString("N"));
@@ -195,6 +206,18 @@ namespace Hepta
                     });
                 }
 
+                Test("signed numeric cells and formula protection", () =>
+                {
+                    var f = P("signed.tsv");
+                    File.WriteAllText(f, "-12.5\t+42\t-2.5E-3\t-5,25");
+                    string text = File.ReadAllText(Convert(f,"csv"));
+                    Require(text.Contains("-12.5") && text.Contains("+42") && text.Contains("-2.5E-3") && text.Contains("-5,25"));
+                    foreach (string input in new[]{"-2+3","+SUM(A1)"," @A","=1+2","-1E-4+5"})
+                    {
+                        File.WriteAllText(f, input);
+                        Reject(()=>Convert(f,"csv"));
+                    }
+                });
                 Test("spreadsheet formula rejection", () =>
                 {
                     var f = P("bad.csv");
@@ -253,6 +276,25 @@ namespace Hepta
                     }
                 });
                 string samplePdf = Convert(fixture["png"], "pdf");
+                Test("embedded PDF images and scan warning", () =>
+                {
+                    var dir = Convert(samplePdf,"pdf-images");
+                    using (var b = new Bitmap(Directory.GetFiles(dir).Single())) Require(b.Width == 12 && b.Height == 8);
+                    try { Convert(samplePdf,"txt"); throw new Exception("Unexpected OCR"); }
+                    catch (InvalidDataException ex) { Require(ex.Message.Contains("OCR")); }
+                });
+                Test("PDF ranges PNG JPG and DPI", () =>
+                {
+                    string multi = Documents.Merge(new[]{samplePdf,samplePdf,samplePdf},90,CancellationToken.None);
+                    foreach (string format in new[]{"png","jpg"})
+                    {
+                        var dir = OutputOptions.With(new OutputOptions { PageRange="2-3,3", PdfDpi=144 }, () => Convert(multi,format));
+                        Require(Directory.GetFiles(dir).Length == 2);
+                        using (var b = new Bitmap(Path.Combine(dir,"0002."+format))) Require(b.Width==24 && b.Height==16);
+                    }
+                    try { OutputOptions.With(new OutputOptions{PageRange="0-4"},()=>Convert(multi,"png")); throw new Exception(); }
+                    catch(InvalidDataException) {}
+                });
                 Test("native PDF parser and rendering", () =>
                 {
                     Task.Run(async () =>
@@ -520,6 +562,92 @@ namespace Hepta
                         Require(rows.Count == 2 && rows[1][1] == "001");
                         Require(File.ReadAllText(Convert(w, ext)).Contains("\"001\""));
                     });
+                Test("multisheet XLS Unicode and selection", () =>
+                {
+                    string file = P("çalışma # 42.xls");
+                    WindowsChecks.Xls(file, true);
+                    var original = File.ReadAllBytes(file);
+                    string dir = Convert(file, "csv");
+                    Require(File.ReadAllText(Path.Combine(dir,"0001.csv")).Contains("Şehir"));
+                    Require(File.ReadAllText(Path.Combine(dir,"0002.csv")).Contains("Bursa"));
+                    var selected = OutputOptions.With(new OutputOptions { Sheets="2" },()=> Convert(file,"csv"));
+                    Require(File.ReadAllText(selected).Contains("Bursa") && original.SequenceEqual(File.ReadAllBytes(file)));
+                });
+                Test("office status and unsupported combinations", () =>
+                {
+                    string f = P("invalid.docx");
+                    File.WriteAllText(f,"invalid");
+                    Require(Engine.Accept(f,"pdf") == OfficeEngine.Ready && !Engine.Accept(f,"png"));
+                    Require(!OfficeEngine.Ready && OperationInfo.Describe(new[]{f},"pdf",true) == Locale.Get(true,OfficeEngine.Status));
+                    Require(OfficeEngine.Needs("a.ppt","jpg") && OfficeEngine.Needs("a.ods","xlsx") && !OfficeEngine.Needs("a.xls","csv"));
+                });
+                Test("batch refuses modified bytes with unchanged size and date", () =>
+                {
+                    var item = new BatchItem();
+                    string staged = null;
+                    // This test intentionally preserves a modified file. Isolate it from cleanup assertions.
+                    string isolated = Directory.CreateDirectory(P("preserved-output")).FullName;
+                    item.Run(samplePdf,new OutputOptions { DirectoryName = isolated },()=>staged=Convert(samplePdf,"png"));
+                    Require(Path.GetDirectoryName(Path.GetDirectoryName(staged)) == isolated);
+                    string entry = Directory.GetFiles(staged).Single();
+                    var time = File.GetLastWriteTimeUtc(entry);
+                    byte[] changed = File.ReadAllBytes(entry);
+                    changed[0] ^= 1;
+                    File.WriteAllBytes(entry,changed);
+                    File.SetLastWriteTimeUtc(entry,time);
+                    Reject(()=>item.Finish(false,true));
+                    Require(File.ReadAllBytes(entry).SequenceEqual(changed));
+                });
+                Test("batch keep and discard never touch existing outputs", () =>
+                {
+                    var before = File.ReadAllBytes(samplePdf);
+                    var options = new OutputOptions();
+                    foreach (string target in new[]{"jpg","pdf-images"})
+                    {
+                        var first = new BatchItem();
+                        first.Run(samplePdf,options,()=>Convert(samplePdf,target));
+                        var saved = first.Finish(true,true);
+                        string entry = Directory.GetFiles(saved).Single();
+                        var hash = File.ReadAllBytes(entry);
+                        var second = new BatchItem();
+                        second.Run(samplePdf,options,()=>Convert(samplePdf,target));
+                        Require(second.Finish(false,true)==null && hash.SequenceEqual(File.ReadAllBytes(entry)));
+                    }
+                    Require(before.SequenceEqual(File.ReadAllBytes(samplePdf)));
+                });
+                Test("injected full disk and access denied rollback", () =>
+                {
+                    foreach (var error in new Exception[]{new IOException("full",unchecked((int)0x80070070)),new UnauthorizedAccessException()})
+                    {
+                        string stage = null;
+                        try { Engine.Output(samplePdf,"txt",p=>{stage=p; File.WriteAllText(p,"partial"); throw error;},CancellationToken.None); }
+                        catch(Exception ex) { Require(ex == error); }
+                        Require(stage != null && !File.Exists(stage) && File.Exists(samplePdf));
+                    }
+                });
+                Test("schema 2 missing document defaults preserves profile", () =>
+                {
+                    string file = P("v100.json");
+                    File.WriteAllText(file,@"{""Schema"":2,""Output"":{""PdfDpi"":120},""Profiles"":{""pdf/0"":[""txt"",""jpg""]},""Pins"":{""pdf/0"":[""txt""]}}");
+                    var prefs = Preferences.Read(file);
+                    Require(prefs.Output.PdfDpi == 120 && prefs.Output.Separator == "," && prefs.Profiles["pdf/0"][0]=="txt" && prefs.Pins["pdf/0"].Single()=="txt");
+                });
+                Test("parallel collision and interrupted folder publication", () =>
+                {
+                    var source = P(new string('x',145)+" Ş #.pdf");
+                    File.Copy(samplePdf,source);
+                    var dirs = Enumerable.Range(0,3).AsParallel().Select(i=>Convert(source,"png")).ToArray();
+                    Require(dirs.Distinct().Count()==3 && dirs.All(d=>File.Exists(Path.Combine(d,"0001.png"))));
+                    var cancel = new CancellationTokenSource();
+                    string stage = "";
+                    try
+                    {
+                        Documents.Folder(source, d=>{stage=d; File.WriteAllText(Path.Combine(d,"one"),"data"); cancel.Cancel();},cancel.Token);
+                        throw new Exception();
+                    }
+                    catch(OperationCanceledException) { Require(!Directory.Exists(stage)); }
+                    Require(File.ReadAllBytes(source).SequenceEqual(File.ReadAllBytes(samplePdf)));
+                });
                 Test("ods->csv and tsv", () =>
                 {
                     string file = P("test.ods");

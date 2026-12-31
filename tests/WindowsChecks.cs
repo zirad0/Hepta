@@ -87,7 +87,7 @@ namespace Hepta
             }
         }
 
-        public static void Xls(string path)
+        public static void Xls(string path, bool multi = false)
         {
             LegacyWorkbook.Storage storage;
             Marshal.ThrowExceptionForHR(LegacyWorkbook.StgCreateDocfile(path, 0x1012, 0, out storage));
@@ -127,6 +127,7 @@ namespace Hepta
                         };
                         rec(0x809, bof);
                         long patch = bytes.Position + 4;
+                        if (multi) rec(0x85, new byte[] { 0, 0, 0, 0, 0, 0, 1, 0, 66 });
                         rec(0x85, new byte[] { 0, 0, 0, 0, 0, 0, 1, 0, 65 });
                         rec(0xa, new byte[0]);
                         long start = bytes.Position;
@@ -148,6 +149,16 @@ namespace Hepta
                         }
 
                         rec(0xa, new byte[0]);
+                        if (multi)
+                        {
+                            int next = (int)bytes.Position;
+                            bytes.Position = patch+13;
+                            w.Write(next);
+                            bytes.Position = next;
+                            var second = bytes.ToArray().Skip((int)start).ToArray();
+                            Array.Copy(System.Text.Encoding.Unicode.GetBytes("Bursa"),0,second,second.Length-14,10);
+                            w.Write(second);
+                        }
                         byte[] data = bytes.ToArray();
                         stream.Write(data, data.Length, IntPtr.Zero);
                         stream.Commit(0);
