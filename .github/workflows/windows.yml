@@ -1,0 +1,29 @@
+name: Windows build and tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, test and package
+        run: ./scripts/build.ps1 -Test -Installer
+      - name: Check the embedded payload
+        run: ./scripts/check-package.ps1
+      - name: Validate MSI upgrade metadata
+        run: ./scripts/check-upgrade.ps1
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: Hepta-Windows-x64
+          path: |
+            release/Hepta-Setup.exe
+            release/Hepta-Setup.sha256
+            RELEASE_NOTES.md
